@@ -35,3 +35,6 @@ app:
   jwt:
     issuer: http://localhost:8081
     expiration-minutes: 30
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
