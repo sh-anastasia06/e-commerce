@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Currency;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -54,16 +55,25 @@ public class ProductService {
         return productRepository.save(product);
     }
 
-    public Product getById(UUID uuid) {
+    public Product getById(UUID uuid, Audience audience) {
+        Objects.requireNonNull(audience, "audience must not be null");
+
         ProductId id = new ProductId(uuid);
-        return cache.get(id).orElseGet(() -> {
-            Product product = findOrThrow(id);
-            cache.put(product);
-            return product;
+        Product product = cache.get(id).orElseGet(() -> {
+            Product loaded = findOrThrow(id);
+            cache.put(loaded);
+            return loaded;
         });
+
+        if (!audience.canSee(product)) {
+            throw new ProductNotFoundException(id);
+        }
+        return product;
     }
 
-    public PageResult<Product> search(ProductSearchQuery query) {
+    public PageResult<Product> search(ProductSearchQuery query, Audience audience) {
+        Objects.requireNonNull(audience, "audience must not be null");
+
         PageQuery pageQuery = new PageQuery(query.page(), query.size());
 
         Money minPrice = query.minPrice() != null ? new Money(query.minPrice(), allowedCurrency) : null;
@@ -71,7 +81,7 @@ public class ProductService {
 
         CategoryId categoryId = query.categoryId() != null ? new CategoryId(query.categoryId()) : null;
 
-        ProductSearchCriteria criteria = new ProductSearchCriteria(categoryId, minPrice, maxPrice);
+        ProductSearchCriteria criteria = new ProductSearchCriteria(categoryId, minPrice, maxPrice, audience.statusFilter());
 
         return productRepository.search(criteria, pageQuery);
     }

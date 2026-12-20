@@ -18,10 +18,14 @@ import java.util.UUID;
 public class ProductController {
     private final ProductService productService;
     private final ProductApiMapper mapper;
+    private final AudienceResolver audienceResolver;
 
-    public ProductController(ProductService productService, ProductApiMapper mapper) {
+    public ProductController(ProductService productService,
+                             ProductApiMapper mapper,
+                             AudienceResolver audienceResolver) {
         this.productService = productService;
         this.mapper = mapper;
+        this.audienceResolver = audienceResolver;
     }
 
     @PostMapping
@@ -45,14 +49,15 @@ public class ProductController {
             @RequestParam(defaultValue = "20") int size
     ) {
         PageResult<Product> result = productService.search(
-                new ProductSearchQuery(categoryId, minPrice, maxPrice, page, size)
+                new ProductSearchQuery(categoryId, minPrice, maxPrice, page, size),
+                audienceResolver.current()
         );
         return ResponseEntity.ok(mapper.toPageResponse(result));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ProductResponse> getById(@PathVariable UUID id) {
-        Product product = productService.getById(id);
+        Product product = productService.getById(id, audienceResolver.current());
         return ResponseEntity.ok(mapper.toResponse(product));
     }
 

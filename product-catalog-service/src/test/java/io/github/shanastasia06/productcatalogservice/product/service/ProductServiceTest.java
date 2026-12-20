@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
@@ -28,6 +29,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.AssertionsForClassTypes.catchThrowable;
 import static org.mockito.Mockito.*;
 
 class ProductServiceTest {
@@ -40,6 +42,24 @@ class ProductServiceTest {
 
     private static final UUID VALID_CATEGORY_ID = UUID.randomUUID();
     private static final UUID VALID_PRODUCT_ID = UUID.randomUUID();
+
+    private Product productWithStatus(ProductStatus status) {
+        Product product = Product.create(
+                new Sku("SKU-123"),
+                new ProductName("Name"),
+                "Desc",
+                new Money(new BigDecimal("50.00"), Currency.getInstance("USD")),
+                new CategoryId(VALID_CATEGORY_ID),
+                new Attributes(Map.of()),
+                CREATED_AT_INSTANT
+        );
+        switch (status) {
+            case DRAFT -> { }
+            case ACTIVE -> product.activate(CREATED_AT_INSTANT);
+            case ARCHIVED -> product.archive(CREATED_AT_INSTANT);
+        }
+        return product;
+    }
 
     @BeforeEach
     void setUp() {
@@ -187,7 +207,7 @@ class ProductServiceTest {
         Product mockProduct = mock(Product.class);
         when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.of(mockProduct));
 
-        Product result = productService.getById(VALID_PRODUCT_ID);
+        Product result = productService.getById(VALID_PRODUCT_ID, Audience.ADMIN);
 
         assertThat(result).isSameAs(mockProduct);
         verify(productRepository).findById(argThat(id -> id.value().equals(VALID_PRODUCT_ID)));
@@ -197,7 +217,7 @@ class ProductServiceTest {
     void getById_missingId_throwsProductNotFoundException() {
         when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID))
+        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID, Audience.ADMIN))
                 .isInstanceOf(ProductNotFoundException.class);
     }
 
@@ -206,7 +226,7 @@ class ProductServiceTest {
         Product mockProduct = mock(Product.class);
         when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.of(mockProduct));
 
-        Product result = productService.getById(VALID_PRODUCT_ID);
+        Product result = productService.getById(VALID_PRODUCT_ID, Audience.ADMIN);
 
         assertThat(result).isSameAs(mockProduct);
         verify(productRepository).findById(argThat(id -> id.value().equals(VALID_PRODUCT_ID)));
@@ -219,11 +239,88 @@ class ProductServiceTest {
         when(cache.get(argThat(id -> id.value().equals(VALID_PRODUCT_ID))))
                 .thenReturn(Optional.of(cachedProduct));
 
-        Product result = productService.getById(VALID_PRODUCT_ID);
+        Product result = productService.getById(VALID_PRODUCT_ID, Audience.ADMIN);
 
         assertThat(result).isSameAs(cachedProduct);
         verifyNoInteractions(productRepository);
         verify(cache, never()).put(any());
+    }
+
+    @Test
+    void getById_publicAudienceActiveProduct_returnsProduct() {
+        Product active = productWithStatus(ProductStatus.ACTIVE);
+        when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.of(active));
+
+        assertThat(productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC)).isSameAs(active);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ProductStatus.class, names = {"DRAFT", "ARCHIVED"})
+    void getById_publicAudienceNonVisibleProduct_throwsProductNotFound(ProductStatus status) {
+        Product product = productWithStatus(status);
+        when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.of(product));
+
+        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC))
+                .isInstanceOf(ProductNotFoundException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ProductStatus.class)
+    void getById_adminAudience_returnsProductInAnyStatus(ProductStatus status) {
+        Product product = productWithStatus(status);
+        when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.of(product));
+
+        assertThat(productService.getById(VALID_PRODUCT_ID, Audience.ADMIN)).isSameAs(product);
+    }
+
+    @Test
+    void getById_publicAudienceMissingProduct_throwsProductNotFound() {
+        when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC))
+                .isInstanceOf(ProductNotFoundException.class);
+    }
+
+    @Test
+    void getById_hiddenAndMissingProduct_produceIdenticalException() {
+        when(productRepository.findById(any(ProductId.class)))
+                .thenReturn(Optional.of(productWithStatus(ProductStatus.DRAFT)))
+                .thenReturn(Optional.empty());
+
+        Throwable hidden = catchThrowable(() -> productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC));
+        Throwable missing = catchThrowable(() -> productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC));
+
+        assertThat(hidden).isInstanceOf(ProductNotFoundException.class);
+        assertThat(missing).isInstanceOf(ProductNotFoundException.class);
+        assertThat(hidden.getMessage()).isEqualTo(missing.getMessage());
+    }
+
+    @Test
+    void getById_publicAudienceDraftCacheMiss_stillPopulatesCache() {
+        Product draft = productWithStatus(ProductStatus.DRAFT);
+        when(productRepository.findById(any(ProductId.class))).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC))
+                .isInstanceOf(ProductNotFoundException.class);
+
+        verify(cache).put(draft);
+    }
+
+    @Test
+    void getById_publicAudienceDraftCacheHit_throwsWithoutQueryingRepository() {
+        Product draft = productWithStatus(ProductStatus.DRAFT);
+        when(cache.get(any(ProductId.class))).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID, Audience.PUBLIC))
+                .isInstanceOf(ProductNotFoundException.class);
+
+        verifyNoInteractions(productRepository);
+    }
+
+    @Test
+    void getById_nullAudience_throwsNullPointerException() {
+        assertThatThrownBy(() -> productService.getById(VALID_PRODUCT_ID, null))
+                .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -236,7 +333,7 @@ class ProductServiceTest {
 
         when(productRepository.search(any(), any())).thenReturn(mockResult);
 
-        PageResult<Product> result = productService.search(query);
+        PageResult<Product> result = productService.search(query, Audience.ADMIN);
 
         assertThat(result).isSameAs(mockResult);
         verify(productRepository).search(criteriaCaptor.capture(), pageQueryCaptor.capture());
@@ -249,6 +346,7 @@ class ProductServiceTest {
         PageQuery capturedPageQuery = pageQueryCaptor.getValue();
         assertThat(capturedPageQuery.page()).isEqualTo(0);
         assertThat(capturedPageQuery.size()).isEqualTo(20);
+        assertThat(capturedCriteria.status()).isNull();
     }
 
     @Test
@@ -260,7 +358,7 @@ class ProductServiceTest {
 
         when(productRepository.search(any(), any())).thenReturn(mock(PageResult.class));
 
-        productService.search(query);
+        productService.search(query, Audience.ADMIN);
 
         verify(productRepository).search(criteriaCaptor.capture(), any());
         ProductSearchCriteria criteria = criteriaCaptor.getValue();
@@ -280,7 +378,7 @@ class ProductServiceTest {
 
         when(productRepository.search(any(), any())).thenReturn(mock(PageResult.class));
 
-        productService.search(query);
+        productService.search(query, Audience.ADMIN);
 
         verify(productRepository).search(criteriaCaptor.capture(), any());
         assertThat(criteriaCaptor.getValue().categoryId().value()).isEqualTo(VALID_CATEGORY_ID);
@@ -295,7 +393,7 @@ class ProductServiceTest {
 
         when(productRepository.search(any(), any())).thenReturn(expectedResult);
 
-        PageResult<Product> actualResult = productService.search(query);
+        PageResult<Product> actualResult = productService.search(query, Audience.ADMIN);
 
         assertThat(actualResult).isSameAs(expectedResult);
     }
@@ -309,7 +407,7 @@ class ProductServiceTest {
     void search_invalidPageOrSize_throwsDomainValidation(int page, int size) {
         ProductSearchQuery query = new ProductSearchQuery(null, null, null, page, size);
 
-        assertThatThrownBy(() -> productService.search(query))
+        assertThatThrownBy(() -> productService.search(query, Audience.ADMIN))
                 .isInstanceOf(DomainValidationException.class);
 
         verifyNoInteractions(productRepository);
@@ -321,8 +419,59 @@ class ProductServiceTest {
                 null, new BigDecimal("100.00"), new BigDecimal("10.00"), 0, 20
         );
 
-        assertThatThrownBy(() -> productService.search(query))
+        assertThatThrownBy(() -> productService.search(query, Audience.ADMIN))
                 .isInstanceOf(DomainValidationException.class);
+
+        verifyNoInteractions(productRepository);
+    }
+
+    @Test
+    void search_publicAudience_filtersByActiveStatus() {
+        ProductSearchQuery query = new ProductSearchQuery(null, null, null, 0, 20);
+        ArgumentCaptor<ProductSearchCriteria> captor = ArgumentCaptor.forClass(ProductSearchCriteria.class);
+        when(productRepository.search(any(), any())).thenReturn(mock(PageResult.class));
+
+        productService.search(query, Audience.PUBLIC);
+
+        verify(productRepository).search(captor.capture(), any());
+        assertThat(captor.getValue().status()).isEqualTo(ProductStatus.ACTIVE);
+    }
+
+    @Test
+    void search_adminAudience_doesNotFilterByStatus() {
+        ProductSearchQuery query = new ProductSearchQuery(null, null, null, 0, 20);
+        ArgumentCaptor<ProductSearchCriteria> captor = ArgumentCaptor.forClass(ProductSearchCriteria.class);
+        when(productRepository.search(any(), any())).thenReturn(mock(PageResult.class));
+
+        productService.search(query, Audience.ADMIN);
+
+        verify(productRepository).search(captor.capture(), any());
+        assertThat(captor.getValue().status()).isNull();
+    }
+
+    @Test
+    void search_publicAudience_keepsOtherFilters() {
+        ProductSearchQuery query = new ProductSearchQuery(
+                VALID_CATEGORY_ID, new BigDecimal("10.00"), new BigDecimal("100.00"), 0, 20);
+        ArgumentCaptor<ProductSearchCriteria> captor = ArgumentCaptor.forClass(ProductSearchCriteria.class);
+        when(productRepository.search(any(), any())).thenReturn(mock(PageResult.class));
+
+        productService.search(query, Audience.PUBLIC);
+
+        verify(productRepository).search(captor.capture(), any());
+        ProductSearchCriteria criteria = captor.getValue();
+        assertThat(criteria.categoryId().value()).isEqualTo(VALID_CATEGORY_ID);
+        assertThat(criteria.minPrice().amount()).isEqualByComparingTo("10.00");
+        assertThat(criteria.maxPrice().amount()).isEqualByComparingTo("100.00");
+        assertThat(criteria.status()).isEqualTo(ProductStatus.ACTIVE);
+    }
+
+    @Test
+    void search_nullAudience_throwsNullPointerException() {
+        ProductSearchQuery query = new ProductSearchQuery(null, null, null, 0, 20);
+
+        assertThatThrownBy(() -> productService.search(query, null))
+                .isInstanceOf(NullPointerException.class);
 
         verifyNoInteractions(productRepository);
     }
