@@ -104,6 +104,9 @@ class MongoProductRepository implements ProductRepository {
         if (criteria.maxPrice() != null) {
             conditions.add(Criteria.where("priceAmount").lte(criteria.maxPrice().amount()));
         }
+        if (criteria.status() != null) {
+            conditions.add(Criteria.where("status").is(criteria.status().name()));
+        }
 
         Query query = new Query();
         if (!conditions.isEmpty()) {

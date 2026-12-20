@@ -13,8 +13,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,7 +58,7 @@ public class ProductCachingIntegrationTest {
     void secondGet_comesFromCache() throws Exception {
         UUID categoryId = createCategory();
         String sku = uniqueSku();
-        UUID productId = createProduct(categoryId, sku, "Wireless Headphones");
+        UUID productId = createActiveProduct(categoryId, sku, "Wireless Headphones");
 
         clearInvocations(repository);
 
@@ -80,7 +83,7 @@ public class ProductCachingIntegrationTest {
     void update_evictsCacheAndSubsequentGetReturnsNewName() throws Exception {
         UUID categoryId = createCategory();
         String sku = uniqueSku();
-        UUID productId = createProduct(categoryId, sku, "Original Name");
+        UUID productId = createActiveProduct(categoryId, sku, "Original Name");
 
         mockMvc.perform(get("/api/v1/products/{id}", productId))
                 .andExpect(status().isOk());
@@ -97,7 +100,9 @@ public class ProductCachingIntegrationTest {
 
         mockMvc.perform(put("/api/v1/products/{id}", productId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(updatePayload))
+                        .content(updatePayload)
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk());
 
         assertThat(redis.hasKey(KEY_PREFIX + productId)).isFalse();
@@ -113,14 +118,28 @@ public class ProductCachingIntegrationTest {
         String sku = uniqueSku();
         UUID productId = createProduct(categoryId, sku, "Disposable Product");
 
-        mockMvc.perform(get("/api/v1/products/{id}", productId))
+        mockMvc.perform(get("/api/v1/products/{id}", productId).with(adminJwt()))
                 .andExpect(status().isOk());
         assertThat(redis.hasKey(KEY_PREFIX + productId)).isTrue();
 
-        mockMvc.perform(delete("/api/v1/products/{id}", productId))
+        mockMvc.perform(delete("/api/v1/products/{id}", productId)
+                        .with(adminJwt()))
                 .andExpect(status().isNoContent());
 
         assertThat(redis.hasKey(KEY_PREFIX + productId)).isFalse();
+
+        mockMvc.perform(get("/api/v1/products/{id}", productId).with(adminJwt()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(containsString("PRODUCT_NOT_FOUND")));
+    }
+
+    @Test
+    void cachedDraft_isStillHiddenFromPublic() throws Exception {
+        UUID productId = createProduct(createCategory(), uniqueSku(), "Draft Product");
+
+        mockMvc.perform(get("/api/v1/products/{id}", productId).with(adminJwt()))
+                .andExpect(status().isOk());
+        assertThat(redis.hasKey(KEY_PREFIX + productId)).isTrue();
 
         mockMvc.perform(get("/api/v1/products/{id}", productId))
                 .andExpect(status().isNotFound())
@@ -141,7 +160,9 @@ public class ProductCachingIntegrationTest {
 
         String response = mockMvc.perform(post("/api/v1/categories")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonMapper.writeValueAsString(request)))
+                        .content(jsonMapper.writeValueAsString(request))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -162,7 +183,9 @@ public class ProductCachingIntegrationTest {
         ));
         String response = mockMvc.perform(post("/api/v1/products")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
+                        .content(payload)
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -170,5 +193,17 @@ public class ProductCachingIntegrationTest {
 
         JsonNode node = jsonMapper.readTree(response);
         return UUID.fromString(node.get("id").asText());
+    }
+
+    private static RequestPostProcessor adminJwt() {
+        return SecurityMockMvcRequestPostProcessors.jwt()
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    }
+
+    private UUID createActiveProduct(UUID categoryId, String sku, String name) throws Exception {
+        UUID id = createProduct(categoryId, sku, name);
+        mockMvc.perform(post("/api/v1/products/{id}/activate", id).with(adminJwt()))
+                .andExpect(status().isOk());
+        return id;
     }
 }

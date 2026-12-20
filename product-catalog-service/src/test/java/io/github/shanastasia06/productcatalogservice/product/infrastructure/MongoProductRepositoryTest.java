@@ -482,4 +482,57 @@ class MongoProductRepositoryTest {
 
         assertThat(allIds).hasSize(25);
     }
+
+    @Test
+    void search_byStatus_returnsOnlyMatching() {
+        CategoryId category = CategoryId.generate();
+        Product draft = productRepository.save(
+                Product.create(new Sku("SKU-123"), new ProductName("Test product 1"), null,
+                new Money(BigDecimal.valueOf(10), Currency.getInstance("USD")), category, Attributes.empty(), Instant.now())
+        );
+        Product active = productRepository.save(
+                createProduct("SKU-124", "Test product 2", BigDecimal.valueOf(10),
+                category.value(), Attributes.empty(), Instant.now())
+        );
+        Product archived = productRepository.save(
+                createProduct("SKU-125", "Test product 3", BigDecimal.valueOf(10),
+                category.value(), Attributes.empty(), Instant.now())
+        );
+        archived.archive(Instant.now());
+        productRepository.save(archived);
+
+        var onlyActive = productRepository.search(
+                new ProductSearchCriteria(null, null, null, ProductStatus.ACTIVE), new PageQuery(0, 10));
+        assertThat(onlyActive.content()).extracting(Product::getId).containsExactly(active.getId());
+
+        var all = productRepository.search(
+                new ProductSearchCriteria(null, null, null, null), new PageQuery(0, 10));
+        assertThat(all.content()).extracting(Product::getId)
+                .containsExactlyInAnyOrder(draft.getId(), active.getId(), archived.getId());
+    }
+
+    @Test
+    void search_byStatusAndCategory_combinesWithAnd() {
+        CategoryId categoryA = CategoryId.generate();
+        CategoryId categoryB = CategoryId.generate();
+        Product activeInA = productRepository.save(
+                createProduct("SKU-123", "Test product 1", BigDecimal.valueOf(10),
+                categoryA.value(), Attributes.empty(), Instant.now())
+        );
+        productRepository.save(
+                createProduct("SKU-124", "Test product 2", BigDecimal.valueOf(10),
+                categoryB.value(), Attributes.empty(), Instant.now())
+        );
+        Product archiveInA = productRepository.save(
+                createProduct("SKU-125", "Test product 3", BigDecimal.valueOf(10),
+                categoryA.value(), Attributes.empty(), Instant.now())
+        );
+        archiveInA.archive(Instant.now());
+        productRepository.save(archiveInA);
+
+        var result = productRepository.search(
+                new ProductSearchCriteria(categoryA, null, null, ProductStatus.ACTIVE), new PageQuery(0, 10));
+
+        assertThat(result.content()).extracting(Product::getId).containsExactly(activeInA.getId());
+    }
 }

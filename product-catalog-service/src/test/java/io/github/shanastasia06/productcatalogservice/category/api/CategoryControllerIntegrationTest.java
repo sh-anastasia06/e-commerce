@@ -11,6 +11,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
@@ -39,6 +41,8 @@ public class CategoryControllerIntegrationTest {
     void create_withValidBody_returns201WithLocationAndBody() throws Exception {
         mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                             {"name":"Electronics","slug":"electronics","description":"Phones"}
                             """))
@@ -58,11 +62,15 @@ public class CategoryControllerIntegrationTest {
 
         mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content(content))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content(content))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
@@ -75,6 +83,8 @@ public class CategoryControllerIntegrationTest {
     void create_withBeanValidationFailure_returns400() throws Exception {
         mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                     {"name":"","slug":"Bad Slug"}
                     """))
@@ -97,6 +107,8 @@ public class CategoryControllerIntegrationTest {
     void getAll_returns200WithList() throws Exception {
         mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                     {"name":"Electronics","slug":"electronics","description":"Phones"}
                     """))
@@ -113,6 +125,8 @@ public class CategoryControllerIntegrationTest {
     void getById_withValidId_returns200WithBody() throws Exception {
         String responseBody = mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                     {"name":"Books","slug":"books","description":"Literature"}
                     """))
@@ -131,6 +145,8 @@ public class CategoryControllerIntegrationTest {
     void update_withValidBody_returns200WithUpdatedBody() throws Exception {
         String responseBody = mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                     {"name":"Old Name","slug":"old-slug","description":"Old"}
                     """))
@@ -141,6 +157,8 @@ public class CategoryControllerIntegrationTest {
 
         mockMvc.perform(put("/api/v1/categories/{id}", id)
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                     {"name":"New Name","slug":"new-slug","description":"New"}
                     """))
@@ -155,6 +173,8 @@ public class CategoryControllerIntegrationTest {
     void delete_withValidId_returns204AndRemovesCategory() throws Exception {
         String responseBody = mockMvc.perform(post("/api/v1/categories")
                         .contentType(String.valueOf(MediaType.APPLICATION_JSON))
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .content("""
                     {"name":"To Delete","slug":"to-delete","description":"Temp"}
                     """))
@@ -163,7 +183,9 @@ public class CategoryControllerIntegrationTest {
 
         String id = com.jayway.jsonpath.JsonPath.read(responseBody, "$.id");
 
-        mockMvc.perform(delete("/api/v1/categories/{id}", id))
+        mockMvc.perform(delete("/api/v1/categories/{id}", id)
+                        .with(SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/api/v1/categories/{id}", id))

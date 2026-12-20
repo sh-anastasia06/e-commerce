@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -31,9 +32,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.HttpHeaders;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -57,10 +61,17 @@ class ProductControllerIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(springSecurity())
+                .build();
         // remove documents but keep collections
         mongoTemplate.getCollectionNames()
                 .forEach(name -> mongoTemplate.remove(new Query(), name));
+    }
+
+    private static RequestPostProcessor adminJwt() {
+        return SecurityMockMvcRequestPostProcessors.jwt()
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
     }
 
     @Nested
@@ -75,7 +86,8 @@ class ProductControllerIntegrationTest {
                     .withAttributes("{\"color\":\"black\",\"weight\":2}")
                     .json();
 
-            MvcResult result = mockMvc.perform(post(PRODUCTS).contentType(APPLICATION_JSON).content(body))
+            MvcResult result = mockMvc.perform(post(PRODUCTS).contentType(APPLICATION_JSON)
+                            .content(body).with(adminJwt()))
                     .andExpect(status().isCreated())
                     .andExpect(header().exists(HttpHeaders.LOCATION))
                     .andExpect(jsonPath("$.status").value("DRAFT"))
@@ -163,7 +175,8 @@ class ProductControllerIntegrationTest {
         @Test
         @DisplayName("broken JSON gives 400")
         void brokenJson() throws Exception {
-            mockMvc.perform(post(PRODUCTS).contentType(APPLICATION_JSON).content("{\"sku\": "))
+            mockMvc.perform(post(PRODUCTS).contentType(APPLICATION_JSON)
+                            .content("{\"sku\": ").with(adminJwt()))
                     .andExpect(status().isBadRequest());
         }
     }
@@ -178,7 +191,7 @@ class ProductControllerIntegrationTest {
             UUID categoryId = createCategory("Electronics");
             UUID id = createProduct(Body.valid(categoryId));
 
-            mockMvc.perform(get(PRODUCTS + "/{id}", id))
+            mockMvc.perform(get(PRODUCTS + "/{id}", id).with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.id").value(id.toString()))
                     .andExpect(jsonPath("$.sku").value("LAPTOP-001"))
@@ -226,7 +239,7 @@ class ProductControllerIntegrationTest {
         @Test
         @DisplayName("no filters: default page, newest first")
         void noFilters() throws Exception {
-            mockMvc.perform(get(PRODUCTS))
+            mockMvc.perform(get(PRODUCTS).with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.page").value(0))
                     .andExpect(jsonPath("$.size").value(20))
@@ -237,7 +250,7 @@ class ProductControllerIntegrationTest {
         @Test
         @DisplayName("filter by category")
         void byCategory() throws Exception {
-            mockMvc.perform(get(PRODUCTS).param("categoryId", categoryA.toString()))
+            mockMvc.perform(get(PRODUCTS).param("categoryId", categoryA.toString()).with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content[*].sku", contains("P-A-50", "P-A-10")));
         }
@@ -245,7 +258,7 @@ class ProductControllerIntegrationTest {
         @Test
         @DisplayName("filter by minPrice")
         void byMinPrice() throws Exception {
-            mockMvc.perform(get(PRODUCTS).param("minPrice", "20"))
+            mockMvc.perform(get(PRODUCTS).param("minPrice", "20").with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content[*].sku", contains("P-B-100", "P-A-50")));
         }
@@ -253,7 +266,7 @@ class ProductControllerIntegrationTest {
         @Test
         @DisplayName("filter by maxPrice")
         void byMaxPrice() throws Exception {
-            mockMvc.perform(get(PRODUCTS).param("maxPrice", "60"))
+            mockMvc.perform(get(PRODUCTS).param("maxPrice", "60").with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content[*].sku", contains("P-A-50", "P-A-10")));
         }
@@ -264,7 +277,8 @@ class ProductControllerIntegrationTest {
             mockMvc.perform(get(PRODUCTS)
                             .param("categoryId", categoryA.toString())
                             .param("minPrice", "20")
-                            .param("maxPrice", "60"))
+                            .param("maxPrice", "60")
+                            .with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content", hasSize(1)))
                     .andExpect(jsonPath("$.content[0].sku").value("P-A-50"));
@@ -280,7 +294,10 @@ class ProductControllerIntegrationTest {
         @Test
         @DisplayName("paging fields: totalElements and totalPages")
         void paging() throws Exception {
-            mockMvc.perform(get(PRODUCTS).param("page", "0").param("size", "2"))
+            mockMvc.perform(get(PRODUCTS)
+                            .param("page", "0")
+                            .param("size", "2")
+                            .with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.page").value(0))
                     .andExpect(jsonPath("$.size").value(2))
@@ -288,7 +305,10 @@ class ProductControllerIntegrationTest {
                     .andExpect(jsonPath("$.totalPages").value(2))
                     .andExpect(jsonPath("$.content", hasSize(2)));
 
-            mockMvc.perform(get(PRODUCTS).param("page", "1").param("size", "2"))
+            mockMvc.perform(get(PRODUCTS)
+                            .param("page", "1")
+                            .param("size", "2")
+                            .with(adminJwt()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.page").value(1))
                     .andExpect(jsonPath("$.content", hasSize(1)))
@@ -439,12 +459,12 @@ class ProductControllerIntegrationTest {
             UUID categoryId = createCategory("Electronics");
             UUID id = createProduct(Body.valid(categoryId));
 
-            mockMvc.perform(delete(PRODUCTS + "/{id}", id))
+            mockMvc.perform(delete(PRODUCTS + "/{id}", id).with(adminJwt()))
                     .andExpect(status().isNoContent());
 
             mockMvc.perform(get(PRODUCTS + "/{id}", id))
                     .andExpect(status().isNotFound());
-            mockMvc.perform(delete(PRODUCTS + "/{id}", id))
+            mockMvc.perform(delete(PRODUCTS + "/{id}", id).with(adminJwt()))
                     .andExpect(status().isNotFound());
         }
 
@@ -455,7 +475,7 @@ class ProductControllerIntegrationTest {
             UUID id = createProduct(Body.valid(categoryId));
             activate(id).andExpect(status().isOk());
 
-            mockMvc.perform(delete(PRODUCTS + "/{id}", id))
+            mockMvc.perform(delete(PRODUCTS + "/{id}", id).with(adminJwt()))
                     .andExpect(status().isConflict());
         }
     }
@@ -470,34 +490,103 @@ class ProductControllerIntegrationTest {
             UUID categoryId = createCategory("Electronics");
             UUID productId = createProduct(Body.valid(categoryId));
 
-            mockMvc.perform(delete(CATEGORIES + "/{id}", categoryId))
+            mockMvc.perform(delete(CATEGORIES + "/{id}", categoryId).with(adminJwt()))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("CATEGORY_IN_USE"));
 
-            mockMvc.perform(delete(PRODUCTS + "/{id}", productId))
+            mockMvc.perform(delete(PRODUCTS + "/{id}", productId).with(adminJwt()))
                     .andExpect(status().isNoContent());
 
-            mockMvc.perform(delete(CATEGORIES + "/{id}", categoryId))
+            mockMvc.perform(delete(CATEGORIES + "/{id}", categoryId).with(adminJwt()))
                     .andExpect(status().isNoContent());
         }
     }
 
+    @Nested
+    @DisplayName("Visibility")
+    class Visibility {
+
+        @Test
+        @DisplayName("anonymous GET of a DRAFT gives 404, admin gets 200")
+        void draftHiddenFromPublic() throws Exception {
+            UUID id = createProduct(Body.valid(createCategory("Electronics")));
+
+            mockMvc.perform(get(PRODUCTS + "/{id}", id))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("PRODUCT_NOT_FOUND"));
+
+            mockMvc.perform(get(PRODUCTS + "/{id}", id).with(adminJwt()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("DRAFT"));
+        }
+
+        @Test
+        @DisplayName("admin read first (fills cache), then anonymous GET is still 404")
+        void cachedDraftStillHidden() throws Exception {
+            UUID id = createProduct(Body.valid(createCategory("Electronics")));
+
+            mockMvc.perform(get(PRODUCTS + "/{id}", id).with(adminJwt()))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get(PRODUCTS + "/{id}", id))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("archived product is hidden from public")
+        void archivedHidden() throws Exception {
+            UUID id = createActiveProduct(Body.valid(createCategory("Electronics")));
+            archive(id).andExpect(status().isOk());
+
+            mockMvc.perform(get(PRODUCTS + "/{id}", id))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("hidden and missing ids give the same error body")
+        void hiddenLooksLikeMissing() throws Exception {
+            UUID hidden = createProduct(Body.valid(createCategory("Electronics")));
+
+            String hiddenBody = mockMvc.perform(get(PRODUCTS + "/{id}", hidden))
+                    .andReturn().getResponse().getContentAsString();
+            String missingBody = mockMvc.perform(get(PRODUCTS + "/{id}", UUID.randomUUID()))
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(JsonPath.<String>read(hiddenBody, "$.code"))
+                    .isEqualTo(JsonPath.<String>read(missingBody, "$.code"));
+        }
+
+        @Test
+        @DisplayName("search: public sees only ACTIVE, admin sees all")
+        void searchByAudience() throws Exception {
+            UUID category = createCategory("Electronics");
+            createProduct(Body.valid(category).withSku("DRAFT-1"));
+            createActiveProduct(Body.valid(category).withSku("ACTIVE-1"));
+
+            mockMvc.perform(get(PRODUCTS))
+                    .andExpect(jsonPath("$.content[*].sku", contains("ACTIVE-1")));
+
+            mockMvc.perform(get(PRODUCTS).with(adminJwt()))
+                    .andExpect(jsonPath("$.content", hasSize(2)));
+        }
+    }
 
     // HELPERS
     private ResultActions postProduct(Body body) throws Exception {
-        return mockMvc.perform(post(PRODUCTS).contentType(APPLICATION_JSON).content(body.json()));
+        return mockMvc.perform(post(PRODUCTS).contentType(APPLICATION_JSON)
+                .content(body.json()).with(adminJwt()));
     }
 
     private ResultActions putProduct(UUID id, Body body) throws Exception {
-        return mockMvc.perform(put(PRODUCTS + "/{id}", id).contentType(APPLICATION_JSON).content(body.json()));
+        return mockMvc.perform(put(PRODUCTS + "/{id}", id).contentType(APPLICATION_JSON)
+                .content(body.json()).with(adminJwt()));
     }
 
     private ResultActions activate(UUID id) throws Exception {
-        return mockMvc.perform(post(PRODUCTS + "/{id}/activate", id));
+        return mockMvc.perform(post(PRODUCTS + "/{id}/activate", id).with(adminJwt()));
     }
 
     private ResultActions archive(UUID id) throws Exception {
-        return mockMvc.perform(post(PRODUCTS + "/{id}/archive", id));
+        return mockMvc.perform(post(PRODUCTS + "/{id}/archive", id).with(adminJwt()));
     }
 
     /** Creates a product through the API, asserts 201 and returns its id. */
@@ -506,6 +595,13 @@ class ProductControllerIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         return UUID.fromString(JsonPath.read(result.getResponse().getContentAsString(), "$.id"));
+    }
+
+    /** Creates active product**/
+    private UUID createActiveProduct(Body body) throws Exception {
+        UUID id = createProduct(body);
+        activate(id).andExpect(status().isOk());
+        return id;
     }
 
     /**
@@ -520,7 +616,8 @@ class ProductControllerIntegrationTest {
 
         MvcResult result = mockMvc.perform(post(CATEGORIES)
                         .contentType(APPLICATION_JSON)
-                        .content(body))
+                        .content(body)
+                        .with(adminJwt()))
                 .andExpect(status().isCreated())
                 .andReturn();
         return UUID.fromString(JsonPath.read(result.getResponse().getContentAsString(), "$.id"));
