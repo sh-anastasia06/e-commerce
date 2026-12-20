@@ -24,4 +24,14 @@ public class ProductStatusTest {
         assertThat(status.canBeActivated()).isEqualTo(canActivate);
         assertThat(status.canBeArchived()).isEqualTo(canArchive);
     }
+
+    @ParameterizedTest
+    @CsvSource({
+            "DRAFT, false",
+            "ACTIVE, true",
+            "ARCHIVED, false"
+    })
+    void isPubliclyVisible_onlyForActive(ProductStatus status, boolean expected) {
+        assertThat(status.isPubliclyVisible()).isEqualTo(expected);
+    }
 }

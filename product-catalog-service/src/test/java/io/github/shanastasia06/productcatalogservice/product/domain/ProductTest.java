@@ -313,4 +313,25 @@ public class ProductTest {
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("Product sku must not be null");
     }
+
+    @Test
+    void isPubliclyVisible_falseForDraft() {
+        Product product = ProductFixtures.draftProduct();
+        assertThat(product.isPubliclyVisible()).isFalse();
+    }
+
+    @Test
+    void isPubliclyVisible_trueForActive() {
+        Product product = ProductFixtures.draftProduct();
+        product.activate(now);
+        assertThat(product.isPubliclyVisible()).isTrue();
+    }
+
+    @Test
+    void isPubliclyVisible_falseForArchived() {
+        Product product = ProductFixtures.draftProduct();
+        product.activate(now);
+        product.archive(now);
+        assertThat(product.isPubliclyVisible()).isFalse();
+    }
 }

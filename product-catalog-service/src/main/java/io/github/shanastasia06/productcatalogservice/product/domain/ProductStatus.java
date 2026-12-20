@@ -24,4 +24,8 @@ public enum ProductStatus {
     public boolean canBeArchived() {
         return this != ARCHIVED;
     }
+
+    public boolean isPubliclyVisible() {
+        return this == ACTIVE;
+    }
 }

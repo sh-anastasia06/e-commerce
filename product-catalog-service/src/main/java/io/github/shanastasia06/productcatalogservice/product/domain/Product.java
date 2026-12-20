@@ -114,6 +114,10 @@ public class Product {
         }
     }
 
+    public boolean isPubliclyVisible() {
+        return status.isPubliclyVisible();
+    }
+
     private static String normalizeDescription(String description) {
         if (description == null) {
             return null;
