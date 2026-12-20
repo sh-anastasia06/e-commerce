@@ -19,12 +19,16 @@ tags:
   - name: Categories
     description: Category operations
 
+security:
+  - bearerAuth: []
+
 paths:
   /categories:
     get:
       tags: [Categories]
       summary: Get all categories
       operationId: getAllCategories
+      security: []
       responses:
         '200':
           description: Success with the list of categories
@@ -34,6 +38,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Category'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
     post:
       tags: [Categories]
@@ -75,6 +81,7 @@ paths:
       tags: [Categories]
       summary: Get category by id
       operationId: getCategoryById
+      security: []
       parameters:
         - $ref: '#/components/parameters/CategoryId'
       responses:
@@ -86,6 +93,8 @@ paths:
                 $ref: '#/components/schemas/Category'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/CategoryNotFound'
 
@@ -155,7 +164,11 @@ paths:
     get:
       tags: [Products]
       summary: Get list of products with optional filtering and pagination
+      description: >
+        Anonymous and USER callers receive ACTIVE products only.
+        ADMIN callers receive products of all statuses.
       operationId: getAllProducts
+      security: []
       parameters:
         - name: categoryId
           in: query
@@ -206,6 +219,8 @@ paths:
                 $ref: '#/components/schemas/ProductPage'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
     post:
       tags: [Products]
@@ -248,7 +263,11 @@ paths:
     get:
       tags: [Products]
       summary: Get product by id
+      description: >
+        Returns 404 PRODUCT_NOT_FOUND when the product does not exist
+        or is not visible to the caller.
       operationId: getProductById
+      security: []
       parameters:
         - $ref: '#/components/parameters/ProductId'
       responses:
@@ -260,6 +279,8 @@ paths:
                 $ref: '#/components/schemas/Product'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/ProductNotFound'
 
@@ -451,7 +472,9 @@ components:
               - field: price.amount
                 message: Amount must be a decimal with at most 2 fraction digits
     ProductNotFound:
-      description: Product not found (PRODUCT_NOT_FOUND)
+      description: >
+        Product not found (PRODUCT_NOT_FOUND). Also returned when the product exists
+        but is not visible to the caller, so the two cases are indistinguishable.
       content:
         application/json:
           schema:
@@ -469,7 +492,9 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: Missing, expired or invalid bearer token
+      description: >
+        Missing, expired or invalid bearer token. On public endpoints only an
+        expired or invalid token is rejected; requests without a token are allowed.
       content:
         application/json:
           schema:

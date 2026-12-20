@@ -16,6 +16,7 @@ spring:
       resourceserver:
         jwt:
           jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: ${JWT_ISSUER:http://localhost:8081}
 
   mongodb:
     uri: ${MONGODB_URI:mongodb://localhost:27017/catalog}
