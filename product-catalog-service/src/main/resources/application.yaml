@@ -6,6 +6,13 @@ catalog:
   cache:
     product-ttl: 10m
     ttl-jitter: 0.2
+  s3:
+    endpoint: ${S3_ENDPOINT:http://localhost:8333}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:http://localhost:8333}
+    region: ${S3_REGION:us-east-1}
+    access-key: ${S3_ACCESS_KEY}
+    secret-key: ${S3_SECRET_KEY}
+    bucket: product-images
 
 spring:
   application:
