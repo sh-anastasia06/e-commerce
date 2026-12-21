@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
@@ -29,6 +30,7 @@ class ProductMapperTest {
                 new Money(new BigDecimal("10.50"), Currency.getInstance("USD")),
                 new CategoryId(categoryId),
                 Attributes.empty(),
+                List.of(),
                 ProductStatus.DRAFT,
                 fixedInstant,
                 fixedInstant,
@@ -63,6 +65,7 @@ class ProductMapperTest {
                 new Money(new BigDecimal("99.99"), Currency.getInstance("EUR")),
                 new CategoryId(categoryId),
                 Attributes.empty(),
+                List.of(),
                 ProductStatus.DRAFT,
                 fixedInstant,
                 fixedInstant,
@@ -96,6 +99,7 @@ class ProductMapperTest {
                 new Money(new BigDecimal("50.00"), Currency.getInstance("USD")),
                 new CategoryId(categoryId),
                 Attributes.empty(),
+                List.of(),
                 ProductStatus.ARCHIVED,
                 fixedInstant,
                 fixedInstant,
@@ -122,6 +126,7 @@ class ProductMapperTest {
                 new Money(new BigDecimal("10.00"), Currency.getInstance("USD")),
                 new CategoryId(categoryId),
                 Attributes.empty(),
+                List.of(),
                 ProductStatus.ACTIVE,
                 fixedInstant,
                 fixedInstant,

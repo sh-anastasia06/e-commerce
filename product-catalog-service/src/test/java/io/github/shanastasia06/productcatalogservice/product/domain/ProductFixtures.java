@@ -36,6 +36,20 @@ public class ProductFixtures {
         return product;
     }
 
+    static Product archivedProduct() {
+        Product product = Product.create(
+                new Sku("PROD-ARCHIVED"),
+                new ProductName("TV"),
+                "Cinema TV",
+                new Money(new BigDecimal("2500.00"), USD),
+                CategoryId.generate(),
+                Attributes.empty(),
+                Instant.now()
+        );
+        product.archive(Instant.now());
+        return product;
+    }
+
     static Product productWithAttributes() {
         return Product.create(
                 new Sku("sku-attr"),

@@ -6,6 +6,7 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,6 +26,7 @@ public interface ProductMapper {
                 new Money(document.getPriceAmount(), Currency.getInstance(document.getPriceCurrency())),
                 new CategoryId(document.getCategoryId()),
                 new Attributes(document.getAttributes()),
+                toImages(document.getImages()),
                 ProductStatus.valueOf(document.getStatus()),
                 document.getCreatedAt(),
                 document.getUpdatedAt(),
@@ -50,5 +52,30 @@ public interface ProductMapper {
 
     default Map<String, Object> attributesToMap(Attributes attributes) {
         return attributes.values();
+    }
+
+    default ProductDocument.ImageDocument toImageDocument(ProductImage image) {
+        return new ProductDocument.ImageDocument(
+                image.key().value(),
+                image.contentType().mimeType(),
+                image.sizeBytes());
+    }
+
+    default ProductImage toImage(ProductDocument.ImageDocument document) {
+        return new ProductImage(
+                new ImageKey(document.key()),
+                ImageContentType.fromMimeType(document.contentType()),
+                document.sizeBytes()
+        );
+    }
+
+    default List<ProductImage> toImages(List<ProductDocument.ImageDocument> documents) {
+        if (documents == null) {
+            return List.of();
+        }
+
+        return documents.stream()
+                .map(this::toImage)
+                .toList();
     }
 }

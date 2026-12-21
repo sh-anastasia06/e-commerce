@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -31,6 +32,7 @@ class CachedProductTest {
                         "keyCount", 87,
                         "weightKg", 0.85
                 )),
+                List.of(),
                 ProductStatus.ACTIVE,
                 Instant.parse("2026-11-15T10:15:30.123456789Z"),
                 Instant.parse("2026-11-15T14:22:45.987654321Z"),

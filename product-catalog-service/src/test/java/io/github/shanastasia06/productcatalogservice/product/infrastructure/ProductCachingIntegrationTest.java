@@ -41,7 +41,7 @@ import static org.hamcrest.Matchers.containsString;
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 public class ProductCachingIntegrationTest {
-    private static final String KEY_PREFIX = "catalog:product:v1:";
+    private static final String KEY_PREFIX = "catalog:product:v2:";
     @Autowired
     private MockMvc mockMvc;
 

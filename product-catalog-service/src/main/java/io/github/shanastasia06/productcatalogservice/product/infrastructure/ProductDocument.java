@@ -11,6 +11,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -35,10 +36,13 @@ public class ProductDocument {
     private UUID categoryId;
 
     private Map<String, Object> attributes;
+    private List<ImageDocument> images;
     private String status;
     private Instant createdAt;
     private Instant updatedAt;
 
     @Version
     private Long version;
+
+    public record ImageDocument(String key, String contentType, long sizeBytes) { }
 }

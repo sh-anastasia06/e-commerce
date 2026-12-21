@@ -3,16 +3,20 @@ package io.github.shanastasia06.productcatalogservice.product.domain;
 import io.github.shanastasia06.productcatalogservice.category.domain.CategoryId;
 import io.github.shanastasia06.productcatalogservice.common.exception.DomainValidationException;
 import io.github.shanastasia06.productcatalogservice.product.exception.InvalidProductStateException;
+import io.github.shanastasia06.productcatalogservice.product.exception.ProductImageNotFoundException;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 @Getter
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Product {
     public static final int DESCRIPTION_MAX_LENGTH = 2000;
+    public static final int MAX_IMAGES = 10;
 
     @EqualsAndHashCode.Include
     private final ProductId id;
@@ -22,6 +26,7 @@ public class Product {
     private Money price;
     private CategoryId categoryId;
     private Attributes attributes;
+    private List<ProductImage> images;
     private ProductStatus status;
     private final Instant createdAt;
     private Instant updatedAt;
@@ -29,7 +34,8 @@ public class Product {
     private final Long version;
 
     private Product(ProductId id, Sku sku, ProductName name, String description, Money price,
-                    CategoryId categoryId, Attributes attributes, ProductStatus status, Instant createdAt, Instant updatedAt, Long version) {
+                    CategoryId categoryId, Attributes attributes, List<ProductImage> images,
+                    ProductStatus status, Instant createdAt, Instant updatedAt, Long version) {
         this.id = Objects.requireNonNull(id, "Product id must not be null");
         this.sku = Objects.requireNonNull(sku, "Product sku must not be null");
         this.name = Objects.requireNonNull(name, "Product name must not be null");
@@ -41,16 +47,21 @@ public class Product {
         this.updatedAt = Objects.requireNonNull(updatedAt, "Product updatedAt must not be null");
         this.version = version;
         this.attributes = Objects.requireNonNull(attributes, "Product attributes must not be null");
+        this.images = List.copyOf(Objects.requireNonNull(images, "Product images must not be null"));
     }
 
     public static Product create(Sku sku, ProductName name, String description,
                                  Money price, CategoryId categoryId, Attributes attributes, Instant now) {
-        return new Product(ProductId.generate(), sku, name, normalizeDescription(description), price, categoryId, attributes, ProductStatus.DRAFT, now, now, null);
+        return new Product(ProductId.generate(), sku, name, normalizeDescription(description), price,
+                categoryId, attributes, List.of(), ProductStatus.DRAFT, now, now, null);
     }
 
     public static Product restore(ProductId id, Sku sku, ProductName name, String description,
-                                  Money price, CategoryId categoryId, Attributes attributes, ProductStatus status, Instant createdAt, Instant updatedAt, Long version) {
-        return new Product(id, sku, name, normalizeDescription(description), price, categoryId, attributes, status, createdAt, updatedAt, version);
+                                  Money price, CategoryId categoryId, Attributes attributes,
+                                  List<ProductImage> images, ProductStatus status, Instant createdAt,
+                                  Instant updatedAt, Long version) {
+        return new Product(id, sku, name, normalizeDescription(description), price, categoryId, attributes,
+                images , status, createdAt, updatedAt, version);
     }
 
     public void activate(Instant now) {
@@ -97,6 +108,41 @@ public class Product {
         this.price = price;
         this.categoryId = categoryId;
         this.attributes = attributes;
+        this.updatedAt = now;
+    }
+
+    public void addImage(ProductImage image, Instant now) {
+        Objects.requireNonNull(image, "Product image must not be null");
+        Objects.requireNonNull(now, "now must not be null");
+        ensureCanBeEdited();
+
+        if (!image.key().belongsTo(id)) {
+            throw new DomainValidationException("Image " + image.key().value() + " does not belong to product " + id);
+        }
+        if (images.stream().anyMatch(existing -> existing.key().equals(image.key()))) {
+            throw new DomainValidationException("Image " + image.key().value() + " already added");
+        }
+        if (images.size() >= MAX_IMAGES) {
+            throw new InvalidProductStateException("Product " + id + " cannot have more than " + MAX_IMAGES + " images");
+        }
+
+        List<ProductImage> updated = new ArrayList<>(images);
+        updated.add(image);
+        this.images = List.copyOf(updated);
+        this.updatedAt = now;
+    }
+
+    public void removeImage(ImageKey key, Instant now) {
+        Objects.requireNonNull(key, "Image key must not be null");
+        Objects.requireNonNull(now, "now must not be null");
+        ensureCanBeEdited();
+
+        List<ProductImage> updated = new ArrayList<>(images);
+        if (!updated.removeIf(image -> image.key().equals(key))) {
+            throw new ProductImageNotFoundException("Image " + key.value() + " not found in product " + id);
+        }
+
+        this.images = List.copyOf(updated);
         this.updatedAt = now;
     }
 
