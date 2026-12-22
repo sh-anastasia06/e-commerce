@@ -10,6 +10,7 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import java.net.URI;
+import java.time.Duration;
 
 @Configuration
 class S3Config {
@@ -19,12 +20,7 @@ class S3Config {
      */
     @Bean
     S3Client s3Client(S3Properties properties) {
-        return S3Client.builder()
-                .credentialsProvider(credentials(properties))
-                .region(Region.of(properties.region()))
-                .endpointOverride(URI.create(properties.endpoint())) // replace AWS address with our
-                .serviceConfiguration(pathStyle()) // changes default url into path-style
-                .build();
+        return createClient(properties);
     }
 
     /**
@@ -33,6 +29,22 @@ class S3Config {
      */
     @Bean
     S3Presigner s3Presigner(S3Properties properties) {
+        return createPresigner(properties);
+    }
+
+    static S3Client createClient(S3Properties properties) {
+        return S3Client.builder()
+                .credentialsProvider(credentials(properties))
+                .region(Region.of(properties.region()))
+                .endpointOverride(URI.create(properties.endpoint())) // replace AWS address with our
+                .serviceConfiguration(pathStyle()) // changes default url into path-style
+                .overrideConfiguration(c -> c
+                        .apiCallTimeout(Duration.ofSeconds(10))
+                        .apiCallAttemptTimeout(Duration.ofSeconds(5)))
+                .build();
+    }
+
+    static S3Presigner createPresigner(S3Properties properties) {
         return S3Presigner.builder()
                 .credentialsProvider(credentials(properties))
                 .region(Region.of(properties.region()))
@@ -40,6 +52,7 @@ class S3Config {
                 .serviceConfiguration(pathStyle())
                 .build();
     }
+
 
     private static StaticCredentialsProvider credentials(S3Properties properties) {
         return StaticCredentialsProvider.create(
