@@ -8,6 +8,8 @@ info:
     - Concurrent changes to the same product are detected with optimistic locking; 
       the losing request gets 409 CONCURRENT_MODIFICATION and the client should reload and retry.
     - Only USD prices are accepted.
+    - A product can have up to 10 images (JPEG, PNG or WebP, up to 5 MB each). Upload is two steps:
+      request an upload URL, PUT the file to it, then confirm the upload.
 
 servers:
   - url: http://localhost:8080/api/v1
@@ -287,6 +289,7 @@ paths:
     put:
       tags: [Products]
       summary: Update product (full replacement of editable fields)
+      description: Images are not changed by this operation; use the image endpoints.
       operationId: updateProduct
       parameters:
         - $ref: '#/components/parameters/ProductId'
@@ -421,6 +424,130 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /products/{id}/images/upload-url:
+    post:
+      tags: [ Products ]
+      summary: Get a temporary URL for uploading a product image
+      description: >
+        Nothing is stored by this call. Send the file with an HTTP PUT to uploadUrl, using exactly the
+        returned headers and a body of exactly sizeBytes bytes (the HTTP client sets host and
+        content-length itself), then confirm with POST /products/{id}/images before expiresAt passes.
+      operationId: createImageUploadUrl
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageUploadRequest'
+      responses:
+        '200':
+          description: Upload URL created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageUploadResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ProductNotFound'
+        '409':
+          description: The product is ARCHIVED and cannot be modified (INVALID_PRODUCT_STATE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/StorageUnavailable'
+
+  /products/{id}/images:
+    post:
+      tags: [ Products ]
+      summary: Confirm an uploaded image and attach it to the product
+      description: >
+        The server checks the stored file: its real size and its first bytes must match an allowed type.
+        A file that fails the check (INVALID_IMAGE) is deleted. The first image of a product is its main image.
+      operationId: confirmProductImage
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageConfirmRequest'
+      responses:
+        '201':
+          description: Image was attached to the product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductImage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ProductNotFound'
+        '409':
+          description: >
+            The file was not uploaded yet (IMAGE_NOT_UPLOADED); the product already has 10 images
+            (IMAGE_LIMIT_EXCEEDED); the product is ARCHIVED (INVALID_PRODUCT_STATE); or the product was
+            changed by someone else after it was loaded (CONCURRENT_MODIFICATION)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: The real content does not match an allowed image type, or the file is too large (INVALID_IMAGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/StorageUnavailable'
+
+  /products/{id}/images/{imageId}:
+    delete:
+      tags: [ Products ]
+      summary: Remove an image from a product
+      operationId: deleteProductImage
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/ImageId'
+      responses:
+        '204':
+          description: Image was removed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Product not found (PRODUCT_NOT_FOUND) or the product has no such image (IMAGE_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >
+            The product is ARCHIVED (INVALID_PRODUCT_STATE); or the product was changed by someone else
+            after it was loaded (CONCURRENT_MODIFICATION)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/StorageUnavailable'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -455,6 +582,13 @@ components:
         type: string
         format: uuid
         example: "9b2c1d4e-6f7a-4b8c-9d0e-1a2b3c4d5e6f"
+    ImageId:
+      name: imageId
+      in: path
+      required: true
+      description: Image id as returned when the image was confirmed
+      schema:
+        $ref: '#/components/schemas/ImageId'
 
   responses:
     BadRequest:
@@ -501,6 +635,12 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
       description: Authenticated but not allowed to perform this operation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    StorageUnavailable:
+      description: Image storage cannot be reached right now (STORAGE_UNAVAILABLE)
       content:
         application/json:
           schema:
@@ -612,6 +752,11 @@ components:
           $ref: '#/components/schemas/ProductStatus'
         attributes:
           $ref: '#/components/schemas/Attributes'
+        images:
+          type: array
+          description: Product images. The first one is the main image. Empty when there are none.
+          items:
+            $ref: '#/components/schemas/ProductImage'
         createdAt:
           type: string
           format: date-time
@@ -693,6 +838,11 @@ components:
             - CONCURRENT_MODIFICATION
             - UNAUTHORIZED
             - FORBIDDEN
+            - IMAGE_NOT_FOUND
+            - IMAGE_NOT_UPLOADED
+            - INVALID_IMAGE
+            - IMAGE_LIMIT_EXCEEDED
+            - STORAGE_UNAVAILABLE
           example: "PRODUCT_NOT_FOUND"
         message:
           type: string
@@ -716,3 +866,74 @@ components:
         message:
           type: string
           example: "Amount must be a decimal with at most 2 fraction digits"
+
+    ImageContentType:
+      type: string
+      enum: [ image/jpeg, image/png, image/webp ]
+
+    ImageId:
+      type: string
+      description: Identifier of an image inside its product, in the form <uuid>.<extension>
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
+      example: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"
+
+    ImageUploadRequest:
+      type: object
+      required: [ contentType, sizeBytes ]
+      properties:
+        contentType:
+          $ref: '#/components/schemas/ImageContentType'
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 5242880
+          example: 245760
+
+    ImageUploadResponse:
+      type: object
+      required: [ imageId, uploadUrl, method, headers, expiresAt ]
+      properties:
+        imageId:
+          $ref: '#/components/schemas/ImageId'
+        uploadUrl:
+          type: string
+          format: uri
+          description: Temporary signed URL. Do not store or share it.
+        method:
+          type: string
+          enum: [ PUT ]
+        headers:
+          type: object
+          description: Headers that must be sent with the PUT request, exactly as given
+          additionalProperties:
+            type: string
+          example: { content-type: "image/png" }
+        expiresAt:
+          type: string
+          format: date-time
+          example: "2026-11-05T07:05:00Z"
+
+    ImageConfirmRequest:
+      type: object
+      required: [ imageId ]
+      properties:
+        imageId:
+          $ref: '#/components/schemas/ImageId'
+
+    ProductImage:
+      type: object
+      required: [ imageId, url, contentType, sizeBytes ]
+      properties:
+        imageId:
+          $ref: '#/components/schemas/ImageId'
+        url:
+          type: string
+          format: uri
+          example: "http://localhost:8333/product-images/products/3fa85f64-5717-4562-b3fc-2c963f66afa6/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"
+        contentType:
+          $ref: '#/components/schemas/ImageContentType'
+        sizeBytes:
+          type: integer
+          format: int64
+          example: 245760

@@ -2,16 +2,14 @@ package io.github.shanastasia06.productcatalogservice.product.domain;
 
 import io.github.shanastasia06.productcatalogservice.category.domain.CategoryId;
 import io.github.shanastasia06.productcatalogservice.common.exception.DomainValidationException;
+import io.github.shanastasia06.productcatalogservice.product.exception.ImageLimitExceededException;
 import io.github.shanastasia06.productcatalogservice.product.exception.InvalidProductStateException;
 import io.github.shanastasia06.productcatalogservice.product.exception.ProductImageNotFoundException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Currency;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 import static org.assertj.core.api.AssertionsForClassTypes.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -376,7 +374,7 @@ public class ProductTest {
             product.addImage(imageFor(product.getId()), LATER);
         }
 
-        assertThrows(InvalidProductStateException.class,
+        assertThrows(ImageLimitExceededException.class,
                 () -> product.addImage(imageFor(product.getId()), LATER));
     }
 
@@ -427,6 +425,51 @@ public class ProductTest {
 
         assertThrows(UnsupportedOperationException.class,
                 () -> product.getImages().add(imageFor(product.getId())));
+    }
+
+    @Test
+    void findImage_returnsPresentImage() {
+        Product product = ProductFixtures.draftProduct();
+        ProductImage image = imageFor(product.getId());
+        product.addImage(image, LATER);
+
+        assertEquals(Optional.of(image), product.findImage(image.key()));
+    }
+
+    @Test
+    void findImage_returnsEmptyForUnknownKey() {
+        Product product = ProductFixtures.draftProduct();
+
+        assertTrue(product.findImage(imageFor(product.getId()).key()).isEmpty());
+    }
+
+    @Test
+    void ensureCanAddImage_rejectsArchivedProduct() {
+        Product product = ProductFixtures.archivedProduct();
+
+        assertThrows(InvalidProductStateException.class, product::ensureCanAddImage);
+    }
+
+    @Test
+    void ensureCanAddImage_rejectsProductWithTenImages() {
+        Product product = productWithImages(Product.MAX_IMAGES);
+
+        assertThrows(ImageLimitExceededException.class, product::ensureCanAddImage);
+    }
+
+    @Test
+    void ensureCanAddImage_passesWithNineImages() {
+        Product product = productWithImages(Product.MAX_IMAGES - 1);
+
+        assertDoesNotThrow(product::ensureCanAddImage);
+    }
+
+    private static Product productWithImages(int count) {
+        Product product = ProductFixtures.draftProduct();
+        for (int i = 0; i < count; i++) {
+            product.addImage(imageFor(product.getId()), LATER);
+        }
+        return product;
     }
 
     private static ProductImage imageFor(ProductId productId) {

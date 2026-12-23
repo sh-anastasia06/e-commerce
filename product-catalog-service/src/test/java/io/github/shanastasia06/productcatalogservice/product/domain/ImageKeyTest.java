@@ -40,4 +40,25 @@ class ImageKeyTest {
         assertTrue(key.belongsTo(owner));
         assertFalse(key.belongsTo(ProductId.generate()));
     }
+
+    @Test
+    void rebuildsKeyFromImageId() {
+        ProductId productId = ProductId.generate();
+        ImageKey key = ImageKey.generate(productId, ImageContentType.WEBP);
+
+        assertFalse(key.imageId().contains("/"));
+        assertEquals(key, ImageKey.of(productId, key.imageId()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "../x.jpg", "x.png", ID, ID + ".gif", ID + ".jpg/../x",
+            "products/" + ID + "/" + ID + ".jpg"})
+    void ofRejectsMalformedImageId(String imageId) {
+        assertThrows(DomainValidationException.class, () -> ImageKey.of(ProductId.generate(), imageId));
+    }
+
+    @Test
+    void ofRejectsNull() {
+        assertThrows(DomainValidationException.class, () -> ImageKey.of(ProductId.generate(), null));
+    }
 }

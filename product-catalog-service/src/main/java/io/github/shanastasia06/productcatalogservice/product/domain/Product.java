@@ -2,6 +2,7 @@ package io.github.shanastasia06.productcatalogservice.product.domain;
 
 import io.github.shanastasia06.productcatalogservice.category.domain.CategoryId;
 import io.github.shanastasia06.productcatalogservice.common.exception.DomainValidationException;
+import io.github.shanastasia06.productcatalogservice.product.exception.ImageLimitExceededException;
 import io.github.shanastasia06.productcatalogservice.product.exception.InvalidProductStateException;
 import io.github.shanastasia06.productcatalogservice.product.exception.ProductImageNotFoundException;
 import lombok.EqualsAndHashCode;
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 @Getter
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
@@ -114,16 +116,13 @@ public class Product {
     public void addImage(ProductImage image, Instant now) {
         Objects.requireNonNull(image, "Product image must not be null");
         Objects.requireNonNull(now, "now must not be null");
-        ensureCanBeEdited();
+        ensureCanAddImage();
 
         if (!image.key().belongsTo(id)) {
             throw new DomainValidationException("Image " + image.key().value() + " does not belong to product " + id);
         }
         if (images.stream().anyMatch(existing -> existing.key().equals(image.key()))) {
             throw new DomainValidationException("Image " + image.key().value() + " already added");
-        }
-        if (images.size() >= MAX_IMAGES) {
-            throw new InvalidProductStateException("Product " + id + " cannot have more than " + MAX_IMAGES + " images");
         }
 
         List<ProductImage> updated = new ArrayList<>(images);
@@ -146,6 +145,13 @@ public class Product {
         this.updatedAt = now;
     }
 
+    // for idempotency checks
+    public Optional<ProductImage> findImage(ImageKey key) {
+        return images.stream()
+                .filter(image -> image.key().equals(key))
+                .findFirst();
+    }
+
     // aggregate cannot delete itself
     public void ensureCanBeDeleted() {
         if (!status.canBeDeleted()) {
@@ -157,6 +163,14 @@ public class Product {
     public void ensureCanBeEdited() {
         if (!status.canBeEdited()) {
             throw new InvalidProductStateException("Product " + id + " is archived and cannot be modified");
+        }
+    }
+
+    public void ensureCanAddImage() {
+        ensureCanBeEdited();
+        if (images.size() >= MAX_IMAGES) {
+            throw new ImageLimitExceededException(
+                    "Product" + id + " cannot have more than " + MAX_IMAGES + " images");
         }
     }
 
