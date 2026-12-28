@@ -17,8 +17,8 @@ services:
     image: postgres:16
     container_name: ecom-postgres
     environment:
-      POSTGRES_USER: ecom
-      POSTGRES_PASSWORD: ecom_dev_password
+      POSTGRES_USER: ${DB_USERNAME:-ecom}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set}
       POSTGRES_DB: orders
     ports:
       - "5433:5432"            # host:container
@@ -111,6 +111,19 @@ services:
       - "127.0.0.1:9333:9333"
     volumes:
       - seaweedfs-data:/data
+
+  user-service:
+    build: ./user-service
+    container_name: ecom-user
+    ports:
+      - "8081:8081"
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/users   # container port, not 5433
+      DB_USERNAME: ${DB_USERNAME:-ecom}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # ---------- product-catalog-service ----------
   product-catalog-service:
