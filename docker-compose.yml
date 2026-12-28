@@ -37,8 +37,8 @@ services:
     image: mongo:7
     container_name: ecom-mongo
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ecom
-      MONGO_INITDB_ROOT_PASSWORD: ecom_dev_password
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?MONGO_USER is not set}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD is not set}
     ports:
       - "27017:27017"
     volumes:
@@ -111,6 +111,32 @@ services:
       - "127.0.0.1:9333:9333"
     volumes:
       - seaweedfs-data:/data
+
+  # ---------- product-catalog-service ----------
+  product-catalog-service:
+    build: ./product-catalog-service
+    container_name: ecom-catalog
+    ports:
+      - "8080:8080"
+    environment:
+      MONGODB_URI: mongodb://${MONGO_USER:?MONGO_USER is not set}:${MONGO_PASSWORD:?MONGO_PASSWORD is not set}@mongodb:27017/catalog?authSource=admin
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is not set}
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT: http://localhost:8333
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY is not set}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is not set}
+      IMAGES_PUBLIC_BASE_URL: http://localhost:8333/product-images
+      JWKS_URI: http://host.docker.internal:8081/.well-known/jwks.json
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started   # added; it has no healthcheck
 
 volumes:
   postgres-data:
