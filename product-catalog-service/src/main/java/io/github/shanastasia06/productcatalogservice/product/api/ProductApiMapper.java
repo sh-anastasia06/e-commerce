@@ -9,7 +9,7 @@ import org.mapstruct.Mapping;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = ImageApiMapper.class)
 public interface ProductApiMapper {
     @Mapping(target = "priceAmount", source = "price.amount")
     @Mapping(target = "priceCurrency", source = "price.currency")

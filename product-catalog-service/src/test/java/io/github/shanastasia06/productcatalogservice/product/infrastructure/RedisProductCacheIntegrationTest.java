@@ -95,7 +95,7 @@ public class RedisProductCacheIntegrationTest {
     @Test
     void put_setsTtlWithJitterInRedis() {
         Product product = randomProduct();
-        String expectedKey = "catalog:product:v1:" + product.getId().value();
+        String expectedKey = "catalog:product:v2:" + product.getId().value();
 
         cache.put(product);
 
@@ -107,13 +107,13 @@ public class RedisProductCacheIntegrationTest {
     @Test
     void get_badOrIncompatibleData_returnsEmptyWithoutThrowing() {
         ProductId corruptId = new ProductId(UUID.randomUUID());
-        String corruptKey = "catalog:product:v1:" + corruptId.value();
+        String corruptKey = "catalog:product:v2:" + corruptId.value();
         template.opsForValue().set(corruptKey, "{not json");
 
         assertEquals(Optional.empty(), cache.get(corruptId));
 
         ProductId incompatibleId = new ProductId(UUID.randomUUID());
-        String incompatibleKey = "catalog:product:v1:" + incompatibleId.value();
+        String incompatibleKey = "catalog:product:v2:" + incompatibleId.value();
         template.opsForValue().set(incompatibleKey, "{\"id\":\"x\"}");
 
         assertEquals(Optional.empty(), cache.get(incompatibleId));

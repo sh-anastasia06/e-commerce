@@ -46,6 +46,7 @@ class MongoProductRepositoryTest {
                 new Money(price, USD),
                 new CategoryId(categoryId),
                 attributes,
+                List.of(),
                 ProductStatus.ACTIVE,
                 createdAt,
                 createdAt,
@@ -180,6 +181,75 @@ class MongoProductRepositoryTest {
         assertThat(values.get("waterproof")).isEqualTo(true).isInstanceOf(Boolean.class);
         assertThat(values.get("weight")).isEqualTo(1.25).isInstanceOf(Double.class);
         assertThat(values.get("views")).isInstanceOf(Long.class);
+    }
+
+    @Test
+    void save_withTwoImages_returnsThemInTheSameOrder() {
+        Product product = Product.create(
+                new Sku("SKU-ATTR"),
+                new ProductName("Laptop Pro"),
+                "High-end laptop",
+                new Money(BigDecimal.valueOf(1200), USD),
+                CategoryId.generate(),
+                Attributes.empty(),
+                Instant.now()
+        );
+        product.addImage(imageFor(product, ImageContentType.JPEG), Instant.now());
+        product.addImage(imageFor(product, ImageContentType.PNG), Instant.now());
+
+        productRepository.save(product);
+        Product found = productRepository.findById(product.getId()).orElseThrow();
+
+        assertThat(found.getImages()).containsExactlyElementsOf(product.getImages());
+    }
+
+    @Test
+    void save_withStaleCopy_throwsConcurrentUpdateException() {
+        Product product = Product.create(
+                new Sku("SKU-ATTR"),
+                new ProductName("Laptop Pro"),
+                "High-end laptop",
+                new Money(BigDecimal.valueOf(1200), USD),
+                CategoryId.generate(),
+                Attributes.empty(),
+                Instant.now()
+        );
+        ProductId id = productRepository.save(product).getId();
+        Product current = productRepository.findById(id).orElseThrow();
+        Product stale = productRepository.findById(id).orElseThrow();
+
+        current.addImage(imageFor(current, ImageContentType.JPEG), Instant.now());
+        Product saved = productRepository.save(current);
+
+        assertThat(saved.getVersion()).isEqualTo(1L);
+
+        stale.addImage(imageFor(stale, ImageContentType.PNG), Instant.now());
+
+        assertThatThrownBy(() -> productRepository.save(stale))
+                .isInstanceOf(ConcurrentUpdateException.class);
+    }
+
+    @Test
+    void findById_withDocumentWithoutImagesField_returnsEmptyImageList() {
+        UUID id = UUID.randomUUID();
+        Date now = Date.from(Instant.now());
+        org.bson.Document oldDocument = new org.bson.Document()
+                .append("_id", id)
+                .append("sku", "SKU-OLD")
+                .append("name", "Old product")
+                .append("priceAmount", "100")
+                .append("priceCurrency", "USD")
+                .append("categoryId", UUID.randomUUID())
+                .append("attributes", new org.bson.Document())
+                .append("status", "ACTIVE")
+                .append("createdAt", now)
+                .append("updatedAt", now)
+                .append("version", 0L);
+        mongoTemplate.insert(oldDocument, mongoTemplate.getCollectionName(ProductDocument.class));
+
+        Product found = productRepository.findById(new ProductId(id)).orElseThrow();
+
+        assertThat(found.getImages()).isEmpty();
     }
 
     @Test
@@ -534,5 +604,9 @@ class MongoProductRepositoryTest {
                 new ProductSearchCriteria(categoryA, null, null, ProductStatus.ACTIVE), new PageQuery(0, 10));
 
         assertThat(result.content()).extracting(Product::getId).containsExactly(activeInA.getId());
+    }
+
+    private ProductImage imageFor(Product product, ImageContentType type) {
+        return new ProductImage(ImageKey.generate(product.getId(), type), type, 100);
     }
 }

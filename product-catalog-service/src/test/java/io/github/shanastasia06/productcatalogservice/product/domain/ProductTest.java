@@ -2,16 +2,18 @@ package io.github.shanastasia06.productcatalogservice.product.domain;
 
 import io.github.shanastasia06.productcatalogservice.category.domain.CategoryId;
 import io.github.shanastasia06.productcatalogservice.common.exception.DomainValidationException;
+import io.github.shanastasia06.productcatalogservice.product.exception.ImageLimitExceededException;
 import io.github.shanastasia06.productcatalogservice.product.exception.InvalidProductStateException;
+import io.github.shanastasia06.productcatalogservice.product.exception.ProductImageNotFoundException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Currency;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 import static org.assertj.core.api.AssertionsForClassTypes.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 public class ProductTest {
     private final Sku sku = new Sku("PROD-123");
@@ -19,6 +21,8 @@ public class ProductTest {
     private final Money price = new Money(new BigDecimal("99.99"), Currency.getInstance("USD"));
     private final CategoryId categoryId = new CategoryId(UUID.randomUUID());
     private final Instant now = Instant.now();
+    private static final Instant CREATED = Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant LATER = CREATED.plusSeconds(60);
 
     @Test
     void create_withNormalizedDescription_succeeds() {
@@ -86,7 +90,7 @@ public class ProductTest {
 
         Product product = Product.restore(
                 id, sku, name, "  Restored description  ",
-                price, categoryId, Attributes.empty(), ProductStatus.ACTIVE, createdAt, updatedAt, version
+                price, categoryId, Attributes.empty(), List.of(), ProductStatus.ACTIVE, createdAt, updatedAt, version
         );
 
         assertThat(product).isNotNull();
@@ -112,7 +116,7 @@ public class ProductTest {
         Instant now = Instant.now();
 
         assertThatThrownBy(() -> Product.restore(
-                null, sku, name, "desc", price, categoryId, Attributes.empty(),
+                null, sku, name, "desc", price, categoryId, Attributes.empty(), List.of(),
                 ProductStatus.ACTIVE, now, now, 0L
         ))
                 .isInstanceOf(NullPointerException.class)
@@ -333,5 +337,143 @@ public class ProductTest {
         product.activate(now);
         product.archive(now);
         assertThat(product.isPubliclyVisible()).isFalse();
+    }
+
+    @Test
+    void addsImageAndBumpsUpdatedAt() {
+        Product product = ProductFixtures.draftProduct();
+        ProductImage image = imageFor(product.getId());
+
+        product.addImage(image, LATER);
+
+        assertEquals(List.of(image), product.getImages());
+        assertEquals(LATER, product.getUpdatedAt());
+    }
+
+    @Test
+    void rejectsDuplicateKey() {
+        Product product = ProductFixtures.draftProduct();
+        ProductImage image = imageFor(product.getId());
+        product.addImage(image, LATER);
+
+        assertThrows(DomainValidationException.class, () -> product.addImage(image, LATER));
+    }
+
+    @Test
+    void rejectsKeyOfAnotherProduct() {
+        Product product = ProductFixtures.draftProduct();
+
+        assertThrows(DomainValidationException.class,
+                () -> product.addImage(imageFor(ProductId.generate()), LATER));
+    }
+
+    @Test
+    void rejectsEleventhImage() {
+        Product product = ProductFixtures.draftProduct();
+        for (int i = 0; i < Product.MAX_IMAGES; i++) {
+            product.addImage(imageFor(product.getId()), LATER);
+        }
+
+        assertThrows(ImageLimitExceededException.class,
+                () -> product.addImage(imageFor(product.getId()), LATER));
+    }
+
+    @Test
+    void rejectsImageForArchivedProduct() {
+        Product product = ProductFixtures.archivedProduct();
+
+        assertThrows(InvalidProductStateException.class,
+                () -> product.addImage(imageFor(product.getId()), LATER));
+    }
+
+    @Test
+    void removesImage() {
+        Product product = ProductFixtures.draftProduct();
+        ProductImage image = imageFor(product.getId());
+        product.addImage(image, CREATED);
+
+        product.removeImage(image.key(), LATER);
+
+        assertTrue(product.getImages().isEmpty());
+        assertEquals(LATER, product.getUpdatedAt());
+    }
+
+    @Test
+    void throwsWhenRemovingMissingImage() {
+        Product product = ProductFixtures.draftProduct();
+        ImageKey missing = imageFor(product.getId()).key();
+
+        assertThrows(ProductImageNotFoundException.class,
+                () -> product.removeImage(missing, LATER));
+    }
+
+    @Test
+    void updateKeepsImages() {
+        Product product = ProductFixtures.draftProduct();
+        ProductImage image = imageFor(product.getId());
+        product.addImage(image, CREATED);
+
+        product.update(mock(Sku.class), mock(ProductName.class), "New", mock(Money.class),
+                mock(CategoryId.class), mock(Attributes.class), LATER);
+
+        assertEquals(List.of(image), product.getImages());
+    }
+
+    @Test
+    void imageListCannotBeModified() {
+        Product product = ProductFixtures.draftProduct();
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> product.getImages().add(imageFor(product.getId())));
+    }
+
+    @Test
+    void findImage_returnsPresentImage() {
+        Product product = ProductFixtures.draftProduct();
+        ProductImage image = imageFor(product.getId());
+        product.addImage(image, LATER);
+
+        assertEquals(Optional.of(image), product.findImage(image.key()));
+    }
+
+    @Test
+    void findImage_returnsEmptyForUnknownKey() {
+        Product product = ProductFixtures.draftProduct();
+
+        assertTrue(product.findImage(imageFor(product.getId()).key()).isEmpty());
+    }
+
+    @Test
+    void ensureCanAddImage_rejectsArchivedProduct() {
+        Product product = ProductFixtures.archivedProduct();
+
+        assertThrows(InvalidProductStateException.class, product::ensureCanAddImage);
+    }
+
+    @Test
+    void ensureCanAddImage_rejectsProductWithTenImages() {
+        Product product = productWithImages(Product.MAX_IMAGES);
+
+        assertThrows(ImageLimitExceededException.class, product::ensureCanAddImage);
+    }
+
+    @Test
+    void ensureCanAddImage_passesWithNineImages() {
+        Product product = productWithImages(Product.MAX_IMAGES - 1);
+
+        assertDoesNotThrow(product::ensureCanAddImage);
+    }
+
+    private static Product productWithImages(int count) {
+        Product product = ProductFixtures.draftProduct();
+        for (int i = 0; i < count; i++) {
+            product.addImage(imageFor(product.getId()), LATER);
+        }
+        return product;
+    }
+
+    private static ProductImage imageFor(ProductId productId) {
+        return new ProductImage(
+                ImageKey.generate(productId, ImageContentType.JPEG), ImageContentType.JPEG, 100);
     }
 }

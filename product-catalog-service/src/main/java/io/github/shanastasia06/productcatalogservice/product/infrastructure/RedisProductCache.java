@@ -17,7 +17,7 @@ import java.util.concurrent.ThreadLocalRandom;
 @Component
 public class RedisProductCache implements ProductCache {
 
-    private static final String KEY_PREFIX = "catalog:product:v1:";
+    private static final String KEY_PREFIX = "catalog:product:v2:";
 
     private final StringRedisTemplate redisTemplate;
     private final JsonMapper jsonMapper;
