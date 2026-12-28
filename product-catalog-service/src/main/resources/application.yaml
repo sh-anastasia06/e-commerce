@@ -35,7 +35,7 @@ spring:
 
   data:
     mongodb:
-      auto-index-creation: true
+      auto-index-creation: true # Creates indexes automatically at startup based on annotations
       representation:
         big-decimal: decimal128
 
@@ -53,7 +53,14 @@ management:
         include: health, info
   endpoint:
     health:
-      show-details: always
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,mongo
 
 logging:
   level:
