@@ -1,5 +1,16 @@
 name: product-catalog-service CI
 
+# GitHub token can only read the repo
+permissions:
+  contents: read
+
+# service can cancel only its own workflow
+# new run cancels the one in progress
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# runs on push and pr only if files in paths are changed
 on:
   push:
     branches: [main, dev]
@@ -15,15 +26,27 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: product-catalog-service
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           java-version: '21'
           distribution: 'temurin'
           cache: 'maven'
           cache-dependency-path: product-catalog-service/pom.xml
       - run: mvn -B clean verify
+
+  docker-build:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build catalog image
+        run: docker build -t catalog:ci product-catalog-service
+      - name: Image must not run as root
+        run: test "$(docker run --rm --entrypoint id catalog:ci -u)" != "0"
