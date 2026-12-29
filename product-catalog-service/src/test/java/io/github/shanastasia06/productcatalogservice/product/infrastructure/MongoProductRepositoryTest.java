@@ -2,18 +2,22 @@ package io.github.shanastasia06.productcatalogservice.product.infrastructure;
 
 import io.github.shanastasia06.productcatalogservice.TestcontainersConfiguration;
 import io.github.shanastasia06.productcatalogservice.category.domain.CategoryId;
+import io.github.shanastasia06.productcatalogservice.common.configuration.MongoConfiguration;
 import io.github.shanastasia06.productcatalogservice.common.domain.PageQuery;
 import io.github.shanastasia06.productcatalogservice.common.domain.PageResult;
 import io.github.shanastasia06.productcatalogservice.common.exception.ConcurrentUpdateException;
 import io.github.shanastasia06.productcatalogservice.product.domain.*;
 import io.github.shanastasia06.productcatalogservice.product.exception.SkuAlreadyExistsException;
+import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.mongodb.test.autoconfigure.DataMongoTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -23,7 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataMongoTest
-@Import({TestcontainersConfiguration.class, MongoProductRepository.class, ProductMapperImpl.class})
+@Import({TestcontainersConfiguration.class,
+        MongoProductRepository.class,
+        ProductMapperImpl.class,
+        MongoConfiguration.class})
 class MongoProductRepositoryTest {
     private final Currency USD = Currency.getInstance("USD");
 
@@ -31,6 +38,15 @@ class MongoProductRepositoryTest {
     private ProductRepository productRepository;
     @Autowired
     private MongoTemplate mongoTemplate;
+    @Autowired
+    private MongoTransactionManager transactionManager;
+
+    private TransactionTemplate tx;
+
+    @BeforeEach
+    void setUpTransaction() {
+        tx = new TransactionTemplate(transactionManager);
+    }
 
     @BeforeEach
     void cleanUp() {
@@ -52,6 +68,66 @@ class MongoProductRepositoryTest {
                 createdAt,
                 null
         );
+    }
+
+    @Test
+    void commitKeepsProduct() {
+        Product product = Product.create(
+                new Sku("SKU-1"),
+                new ProductName("Product 1"),
+                "Description",
+                new Money(BigDecimal.valueOf(100), USD),
+                new CategoryId(UUID.randomUUID()),
+                Attributes.empty(),
+                Instant.now()
+        );
+
+        tx.executeWithoutResult(status -> productRepository.save(product));
+
+        assertThat(productRepository.findById(product.getId())).isPresent();
+    }
+
+    @Test
+    void failureRollsBackBothCollections() {
+        Product product = Product.create(
+                new Sku("SKU-1"),
+                new ProductName("Product 1"),
+                "Description",
+                new Money(BigDecimal.valueOf(100), USD),
+                new CategoryId(UUID.randomUUID()),
+                Attributes.empty(),
+                Instant.now()
+        );
+        var scratchId = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            productRepository.save(product);
+            mongoTemplate.insert(new Document("_id", scratchId), "scratch");
+            throw new IllegalStateException("boom");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(productRepository.findById(product.getId())).isEmpty();
+        assertThat(mongoTemplate.findById(scratchId, Document.class, "scratch")).isNull();
+    }
+
+    @Test
+    void failureRollsBackProduct() {
+        Product product = Product.create(
+                new Sku("SKU-1"),
+                new ProductName("Product 1"),
+                "Description",
+                new Money(BigDecimal.valueOf(100), USD),
+                new CategoryId(UUID.randomUUID()),
+                Attributes.empty(),
+                Instant.now()
+        );
+
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            productRepository.save(product);
+            throw new IllegalStateException("boom");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(productRepository.findById(product.getId())).isEmpty();
     }
 
     @Test
