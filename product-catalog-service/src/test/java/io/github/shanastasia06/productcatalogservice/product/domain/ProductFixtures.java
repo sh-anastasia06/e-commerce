@@ -10,7 +10,7 @@ import java.util.Map;
 public class ProductFixtures {
     static final Currency USD = Currency.getInstance("USD");
 
-    static Product draftProduct() {
+    public static Product draftProduct() {
         return Product.create(
                 new Sku("PROD-DRAFT"),
                 new ProductName("Headphones"),
@@ -22,7 +22,7 @@ public class ProductFixtures {
         );
     }
 
-    static Product activeProduct() {
+    public static Product activeProduct() {
         Product product = Product.create(
                 new Sku("PROD-ACTIVE"),
                 new ProductName("Laptop"),
@@ -36,7 +36,7 @@ public class ProductFixtures {
         return product;
     }
 
-    static Product archivedProduct() {
+    public static Product archivedProduct() {
         Product product = Product.create(
                 new Sku("PROD-ARCHIVED"),
                 new ProductName("TV"),
@@ -50,7 +50,7 @@ public class ProductFixtures {
         return product;
     }
 
-    static Product productWithAttributes() {
+    public static Product productWithAttributes() {
         return Product.create(
                 new Sku("sku-attr"),
                 new ProductName("Smartwatch"),

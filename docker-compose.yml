@@ -98,6 +98,14 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+        - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+      interval: 10s
+      timeout: 10s
+      retries: 10
 
   # ---------- Kafka UI: browse topics and messages (very useful while learning) ----------
   kafka-ui:
@@ -154,6 +162,7 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is not set}
       IMAGES_PUBLIC_BASE_URL: http://localhost:8333/product-images
       JWKS_URI: http://host.docker.internal:8081/.well-known/jwks.json
+      KAFKA_BOOTSTRAP:SERVERS: kafka:29092
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -163,8 +172,11 @@ services:
         condition: service_healthy
       seaweedfs:
         condition: service_started   # added; it has no healthcheck
+      kafka:
+        condition: service_healthy
 
 volumes:
   postgres-data:
   mongo-data:
   seaweedfs-data:
+  kafka-data:
