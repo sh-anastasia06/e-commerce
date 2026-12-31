@@ -37,6 +37,7 @@ class ProductServiceTest {
     private ProductCache cache;
     private CategoryExistenceChecker categoryExistenceChecker;
     private ProductService productService;
+    private ProductEventOutbox outbox;
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC);
     private static final Instant CREATED_AT_INSTANT = Instant.parse("2026-11-01T10:00:00Z");
 
@@ -66,10 +67,12 @@ class ProductServiceTest {
         productRepository = mock(ProductRepository.class);
         categoryExistenceChecker = mock(CategoryExistenceChecker.class);
         cache = mock(ProductCache.class);
+        outbox = mock(ProductEventOutbox.class);
         productService = new ProductService(
                 productRepository,
                 cache,
                 categoryExistenceChecker,
+                outbox,
                 clock,
                 Currency.getInstance("USD")
         );
@@ -137,6 +140,7 @@ class ProductServiceTest {
         verify(categoryExistenceChecker).exists(any());
         verifyNoMoreInteractions(categoryExistenceChecker);
         verifyNoInteractions(productRepository);
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -153,6 +157,7 @@ class ProductServiceTest {
 
         verify(productRepository, never()).save(any());
         verify(productRepository).existsBySku(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -170,6 +175,7 @@ class ProductServiceTest {
                 .isInstanceOf(DomainValidationException.class);
 
         verifyNoInteractions(productRepository, categoryExistenceChecker);
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -190,6 +196,7 @@ class ProductServiceTest {
         assertThatThrownBy(() -> productService.create(nullCurrCmd)).isInstanceOf(DomainValidationException.class);
 
         verifyNoInteractions(productRepository, categoryExistenceChecker);
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -200,6 +207,8 @@ class ProductServiceTest {
 
         assertThatThrownBy(() -> productService.create(negativeCmd))
                 .isInstanceOf(DomainValidationException.class);
+
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -534,6 +543,7 @@ class ProductServiceTest {
 
         verify(categoryExistenceChecker, never()).exists(any());
         verify(productRepository, never()).existsBySkuAndIdNot(any(), any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -552,6 +562,7 @@ class ProductServiceTest {
                 .isInstanceOf(CategoryReferenceNotFoundException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -573,6 +584,7 @@ class ProductServiceTest {
 
         verify(productRepository, never()).save(any());
         verify(productRepository).existsBySkuAndIdNot(any(Sku.class), eq(productId));
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -680,6 +692,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -707,6 +720,7 @@ class ProductServiceTest {
 
         verify(categoryExistenceChecker, never()).exists(any());
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -735,6 +749,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -752,6 +767,7 @@ class ProductServiceTest {
                 .isInstanceOf(DomainValidationException.class);
 
         verify(productRepository, never()).findById(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -855,6 +871,7 @@ class ProductServiceTest {
         assertThat(result.getUpdatedAt()).isEqualTo(Instant.parse("2026-11-09T12:00:00Z"));
         assertThat(result).isSameAs(draftProduct);
         verify(productRepository).save(draftProduct);
+        verify(outbox).recordChanged(result, Instant.now(clock));
     }
 
     @Test
@@ -865,6 +882,7 @@ class ProductServiceTest {
                 .isInstanceOf(ProductNotFoundException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -885,6 +903,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -906,6 +925,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -927,6 +947,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -1026,6 +1047,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -1036,6 +1058,7 @@ class ProductServiceTest {
                 .isInstanceOf(ProductNotFoundException.class);
 
         verify(productRepository, never()).save(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -1071,6 +1094,7 @@ class ProductServiceTest {
         productService.delete(VALID_PRODUCT_ID);
 
         verify(productRepository).delete(draftProduct);
+        verify(outbox).recordDeleted(new ProductId(VALID_PRODUCT_ID), Instant.now(clock));
     }
 
     @Test
@@ -1092,6 +1116,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -1113,6 +1138,7 @@ class ProductServiceTest {
                 .isInstanceOf(InvalidProductStateException.class);
 
         verify(productRepository, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -1123,6 +1149,7 @@ class ProductServiceTest {
                 .isInstanceOf(ProductNotFoundException.class);
 
         verify(productRepository, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -1136,5 +1163,87 @@ class ProductServiceTest {
         InOrder inOrder = inOrder(productRepository, cache);
         inOrder.verify(productRepository).delete(product);
         inOrder.verify(cache).evict(productId);
+
+        verify(outbox).recordDeleted(new ProductId(VALID_PRODUCT_ID), Instant.now(clock));
+    }
+
+    @Test
+    void createRecordsSavedInstance() {
+        when(categoryExistenceChecker.exists(new CategoryId(VALID_CATEGORY_ID))).thenReturn(true);
+        Product saved = givenSaveReturnsAnotherInstance();
+
+        productService.create(validCommand());
+
+        verify(outbox).recordChanged(same(saved), eq(now()));
+    }
+
+    @Test
+    void updateRecordsSavedInstance() {
+        givenExistingProduct(productWithStatus(ProductStatus.DRAFT));
+        when(categoryExistenceChecker.exists(new CategoryId(VALID_CATEGORY_ID))).thenReturn(true);
+        Product saved = givenSaveReturnsAnotherInstance();
+
+        productService.update(VALID_PRODUCT_ID, validCommand());
+
+        verify(outbox).recordChanged(same(saved), eq(now()));
+    }
+
+    @Test
+    void activateRecordsSavedInstance() {
+        givenExistingProduct(productWithStatus(ProductStatus.DRAFT));
+        Product saved = givenSaveReturnsAnotherInstance();
+
+        productService.activate(VALID_PRODUCT_ID);
+
+        verify(outbox).recordChanged(same(saved), eq(now()));
+    }
+
+    @Test
+    void archiveRecordsSavedInstance() {
+        givenExistingProduct(productWithStatus(ProductStatus.ACTIVE));
+        Product saved = givenSaveReturnsAnotherInstance();
+
+        productService.archive(VALID_PRODUCT_ID);
+
+        verify(outbox).recordChanged(same(saved), eq(now()));
+    }
+
+    @Test
+    void deleteRecordsTombstone() {
+        givenExistingProduct(productWithStatus(ProductStatus.DRAFT));
+
+        productService.delete(VALID_PRODUCT_ID);
+
+        verify(outbox).recordDeleted(new ProductId(VALID_PRODUCT_ID), now());
+    }
+
+    @Test
+    void failedSaveRecordsNothing() {
+        givenExistingProduct(productWithStatus(ProductStatus.DRAFT));
+        when(productRepository.save(any(Product.class))).thenThrow(new IllegalStateException("boom"));
+
+        assertThatThrownBy(() -> productService.activate(VALID_PRODUCT_ID))
+                .isInstanceOf(IllegalStateException.class);
+
+        verifyNoInteractions(outbox);
+    }
+
+    private Instant now() {
+        return Instant.now(clock);
+    }
+
+    private ProductCommand validCommand() {
+        return new ProductCommand("SKU-123", "Name", "Desc",
+                new BigDecimal("50.00"), "USD", VALID_CATEGORY_ID, Map.of());
+    }
+
+    private void givenExistingProduct(Product product) {
+        when(productRepository.findById(new ProductId(VALID_PRODUCT_ID))).thenReturn(Optional.of(product));
+    }
+
+    private Product givenSaveReturnsAnotherInstance() {
+        Product saved = ProductFixtures.draftProduct();
+        when(productRepository.save(any(Product.class))).thenReturn(saved);
+        return saved;
     }
 }

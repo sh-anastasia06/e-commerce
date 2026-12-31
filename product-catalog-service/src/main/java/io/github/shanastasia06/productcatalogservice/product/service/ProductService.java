@@ -4,12 +4,14 @@ import io.github.shanastasia06.productcatalogservice.category.domain.CategoryId;
 import io.github.shanastasia06.productcatalogservice.common.domain.PageQuery;
 import io.github.shanastasia06.productcatalogservice.common.domain.PageResult;
 import io.github.shanastasia06.productcatalogservice.common.exception.DomainValidationException;
+import io.github.shanastasia06.productcatalogservice.common.service.AfterCommit;
 import io.github.shanastasia06.productcatalogservice.product.domain.*;
 import io.github.shanastasia06.productcatalogservice.product.exception.CategoryReferenceNotFoundException;
 import io.github.shanastasia06.productcatalogservice.product.exception.ProductNotFoundException;
 import io.github.shanastasia06.productcatalogservice.product.exception.SkuAlreadyExistsException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -23,18 +25,21 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final ProductCache cache;
     private final CategoryExistenceChecker categoryExistenceChecker;
+    private final ProductEventOutbox outbox;
     private final Clock clock;
     private final Currency allowedCurrency;
 
     public ProductService(ProductRepository productRepository, ProductCache cache, CategoryExistenceChecker categoryExistenceChecker,
-                          Clock clock, @Value("${catalog.currency}") Currency allowedCurrency) {
+                          ProductEventOutbox outbox, Clock clock, @Value("${catalog.currency}") Currency allowedCurrency) {
         this.productRepository = productRepository;
         this.cache = cache;
         this.categoryExistenceChecker = categoryExistenceChecker;
+        this.outbox = outbox;
         this.clock = clock;
         this.allowedCurrency = allowedCurrency;
     }
 
+    @Transactional
     public Product create(ProductCommand command) {
         Sku sku = new Sku(command.sku());
         ProductName name = new ProductName(command.name());
@@ -52,7 +57,11 @@ public class ProductService {
         Product product = Product.create(
                 sku, name, command.description(), price, categoryId, attributes, Instant.now(clock)
         );
-        return productRepository.save(product);
+
+        Product saved = productRepository.save(product);
+        outbox.recordChanged(saved, Instant.now(clock));
+
+        return saved;
     }
 
     public Product getById(UUID uuid, Audience audience) {
@@ -86,6 +95,7 @@ public class ProductService {
         return productRepository.search(criteria, pageQuery);
     }
 
+    @Transactional
     public Product update(UUID id, ProductCommand command) {
         Sku sku = new Sku(command.sku());
         ProductName name = new ProductName(command.name());
@@ -106,32 +116,39 @@ public class ProductService {
 
         product.update(sku, name, description, price, categoryId, attributes, Instant.now(clock));
         Product updated = productRepository.save(product);
-        cache.evict(updated.getId());
+        outbox.recordChanged(updated, Instant.now(clock));
+        AfterCommit.run(() -> cache.evict(updated.getId()));
         return updated;
     }
 
+    @Transactional
     public Product activate(UUID id) {
         Product product = findOrThrow(new ProductId(id));
         product.activate(Instant.now(clock));
         Product activated = productRepository.save(product);
-        cache.evict(activated.getId());
+        outbox.recordChanged(activated, Instant.now(clock));
+        AfterCommit.run(() -> cache.evict(activated.getId()));
         return activated;
     }
 
+    @Transactional
     public Product archive(UUID id) {
         Product product = findOrThrow(new ProductId(id));
         product.archive(Instant.now(clock));
         Product archived = productRepository.save(product);
-        cache.evict(archived.getId());
+        outbox.recordChanged(archived, Instant.now(clock));
+        AfterCommit.run(() -> cache.evict(archived.getId()));
         return archived;
     }
 
+    @Transactional
     public void delete(UUID id) {
         ProductId productId = new ProductId(id);
         Product product = findOrThrow(productId);
         product.ensureCanBeDeleted();
         productRepository.delete(product);
-        cache.evict(productId);
+        outbox.recordDeleted(productId, Instant.now(clock));
+        AfterCommit.run(() -> cache.evict(productId));
     }
 
     private Money toMoney(BigDecimal amount, String currencyCode) {

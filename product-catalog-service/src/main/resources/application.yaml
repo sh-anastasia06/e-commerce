@@ -16,6 +16,12 @@ catalog:
   images:
     public-base-url: ${IMAGES_PUBLIC_BASE_URL:http://localhost:8333/product-images}
     upload-url-ttl: 5m
+  outbox:
+    poll-interval: 500ms
+    batch-size: 100
+    send-timeout: 12s
+    relay:
+      enabled: true
 
 spring:
   application:
@@ -27,6 +33,18 @@ spring:
         jwt:
           jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
           issuer-uri: ${JWT_ISSUER:http://localhost:8081}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all # confirms after all in-sync replicas have the message (durability)
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true # duplicates discovery (by producer retries)
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
 
   mongodb:
     uri: ${MONGODB_URI:mongodb://localhost:27017/catalog}
@@ -65,4 +83,4 @@ management:
 logging:
   level:
     # prints mongo queries Spring Data sends (the equivalent of show-sql)
-    org.springframework.data.mongodb.core.MongoTemplate: DEBUG
+    org.springframework.data.mongodb.core.MongoTemplate: INFO

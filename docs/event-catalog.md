@@ -48,3 +48,21 @@ The lifecycle of an order follows a strict state machine:
     * `userId` (string)
     * `email` (string)
     * `registeredAt` (string, date-time)
+
+### 4. `product-changed`
+* **Producer:** `Product Catalog Service`
+* **Consumers:** `Order Service`
+* **Message Key:** `productId`
+* **Description:** Publishes the current state of a product after it changes, so consumers can keep a local copy. A `null` value (tombstone) means the product was deleted. The topic is compacted.
+* **Payload Fields:**
+    * `schemaVersion` (integer, always `1`)
+    * `eventId` (string, UUID)
+    * `occurredAt` (string, date-time)
+    * `productId` (string)
+    * `sku` (string)
+    * `name` (string)
+    * `price` (object: `amount` as string, `currency` as string)
+    * `categoryId` (string)
+    * `status` (string: `DRAFT` | `ACTIVE` | `ARCHIVED`)
+    * `version` (integer)
+* **Full contract:** [product-changed.md](events/product-changed.md), including consumer and evolution rules.
